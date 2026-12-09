@@ -1,0 +1,32 @@
+# 기기 백업(일련번호 포함), 제조사 펌웨어와 에디터. 직접 만든 백업 화면만 올린다.
+/backup/*
+!/backup/mtx5_backup.html
+MTX5_backup_*.json
+
+# 제조사 펌웨어의 내용이 들어 있는 파일
+*.mlf
+*.dmg
+/mtx5_emulation/disassembly.tsv
+/mtx5_editor_app/src/virtual/firmware.json
+
+# 빌드 결과
+node_modules/
+dist/
+/mtx5_editor.html
+/mtx5_simulator.html
+__pycache__/
+*.pyc
+*.tsbuildinfo
+
+# 시험용 데이터
+listing.txt
+rom.bin
+
+# 이 컴퓨터에서만 쓰는 파일
+.DS_Store
+.claude/
+.vscode/
+.idea/
+.env*
+*.local
+*.log
