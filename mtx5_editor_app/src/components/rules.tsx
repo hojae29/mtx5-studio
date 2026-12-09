@@ -181,7 +181,7 @@ export function Rules() {
       <Empty className="h-full">
         <EmptyHeader className="max-w-md">
           <EmptyTitle>{ui.serial ? "이 펌웨어에는 MIDI IN 규칙 기능이 없습니다" : "MIDI IN 규칙을 불러오지 않았습니다"}</EmptyTitle>
-          <EmptyDescription>{ui.serial ? "MIDI IN 규칙을 사용하려면 MTX5_v302_live.mlf 펌웨어를 설치해야 합니다." : "먼저 설정을 불러오세요."}</EmptyDescription>
+          <EmptyDescription>{ui.serial ? "MIDI IN 규칙을 사용하려면 MTX5_v302_midi_in.mlf 펌웨어를 설치해야 합니다." : "먼저 설정을 불러오세요."}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )

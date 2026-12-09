@@ -1,5 +1,4 @@
 ; MIDI IN 규칙: 받은 신호를 EEPROM에 저장된 규칙과 비교해 스위치 상태, LED, 페이지를 바꾼다.
-; 연동: 기기 확인 명령으로 화면과 LED를 읽고, 풋스위치를 밟은 것처럼 만든다. 맨 아래에 있다.
 ; 명령 표기는 disassembly.tsv와 같다. "mov.b 0x3,W0"은 숫자 3을 넣는 명령이다. build_midi_in.py가 기계어로 바꾼다.
 ;
 ; 저장: 블록 0x3FA, 0x3FF. 각각 "MIN1" 4바이트, 빈 4바이트, 규칙 15개. 규칙은 8바이트이다.
@@ -17,7 +16,6 @@ FLAG  = 0x540c        ; 1 스위치 상태가 바뀜, 2 페이지가 바뀜
 MASK  = 0x540e
 DID   = 0x5410
 DEST  = 0x5412
-FOOT  = 0x5414        ; 위 8비트는 USB로 밟은 스위치, 아래 8비트는 남은 시간(262ms 단위). 전원을 켤 때 0x19C6A에서, 시간이 지나면 0x7D42에서 지운다
 RULES = 0x5500        ; 규칙 30개
 RING  = 0x5800        ; 받은 메시지 128칸, 한 칸 32바이트. 끝에 0xf7, 잘린 SysEx는 0xff
 
@@ -610,15 +608,7 @@ fpnext: inc.w W8,W8
         bra nz,fpage
         return
 
-; ── 연동. 보내는 패킷: F1 00 F7, 밟고 있는 스위치(비트 0~4), 읽을 램 주소(아래, 위)
-; 0x70B8에서 온다. 원본은 설정 메뉴에서 모든 명령을 무시한다. 기기 확인만 받게 한다. 결과가 0이 아니면 무시한다.
-gate:   mov.w 0x4aea,W0
-        lsr.w W0,#0x8,W0
-        bra z,gret
-        mov.w 0x4c16,W0
-        mov.w #0xf1,W4
-        cp.w W0,W4
-gret:   return
+; ── 받은 MIDI 읽기. 기기 확인 명령의 5, 6번째 바이트가 읽을 램 주소(아래, 위)이다.
 ; 0x7174에서 온다. 응답의 F7 다음에 2를 넣고, 14번째 바이트부터 램 50바이트를 붙인다.
 report: mov.w #0x2f7,W0
         mov.w W0,0x4c62
@@ -627,12 +617,4 @@ report: mov.w #0x2f7,W0
         mov.w #0x4c64,W4
         repeat #0x18
         mov.w [W0++],[W4++]
-        mov.w 0x4c18,W0
-        mov.b 0x2,W0                ; 0.5~0.8초 동안 새 명령이 없으면 뗀 것으로 본다
-        mov.w W0,FOOT
-        return
-; 풋스위치를 읽는 함수의 0x87DC에서 온다. USB로 밟은 것을 더한다.
-foot:   mov.w FOOT,W4
-        lsr.w W4,#0x8,W4
-        mov.w W4,0x511e
         return

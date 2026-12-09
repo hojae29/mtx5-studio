@@ -172,7 +172,7 @@ async function connect(place: Place): Promise<Connection> {
     if (e.source === HOST && e.data?.mtx5 === "reply") virtual.receive(Uint8Array.from(e.data.bytes))
   }
   addEventListener("message", onMessage)
-  return { link: virtual, alone: true, close: async () => removeEventListener("message", onMessage) }
+  return { link: virtual, close: async () => removeEventListener("message", onMessage) }
 }
 
 async function withLink(place: Place, work: (link: Link, serial: string) => Promise<void>) {

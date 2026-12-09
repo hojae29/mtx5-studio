@@ -1,8 +1,7 @@
-import { CableIcon, DownloadIcon, FolderOpenIcon, PowerIcon, RotateCcwIcon, SendIcon, SettingsIcon, Trash2Icon, UnplugIcon } from "lucide-react"
+import { DownloadIcon, FolderOpenIcon, PowerIcon, RotateCcwIcon, SendIcon, SettingsIcon, Trash2Icon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -14,7 +13,8 @@ import { Toaster, toast } from "@/components/ui/toast"
 import { HAS_HID } from "@/lib/hid"
 import { parseSysex } from "@/lib/mtx5.js"
 import { cn } from "@/lib/utils"
-import { attachLcd, clearSent, connectEditor, hasRules, importDevice, loadSample, openMenu, openSettings, powerCycle, press, receive, release, savedSysex, showDevice, startLive, stopLive, useMachine } from "@/virtual/machine"
+import { attachLcd, clearSent, connectEditor, hasRules, importDevice, loadSample, openMenu, openSettings, powerCycle, press, receive, release, savedSysex, showDevice, useMachine } from "@/virtual/machine"
+import { Monitor } from "@/virtual/monitor"
 
 const LED = ["꺼짐", "파랑", "빨강", "보라"]
 const LED_COLORS = ["bg-led-0", "bg-led-1", "bg-led-2", "bg-led-3"]
@@ -266,7 +266,7 @@ function ImportButton({ disabled, editorOpened }: { disabled: boolean; editorOpe
 }
 
 export function VirtualApp() {
-  const { ready, error, live } = useMachine()
+  const { ready, error } = useMachine()
   const [view, setView] = useState(location.hash === "#editor" ? "editor" : "device")
   const [opened, setOpened] = useState(view === "editor") // 한 번 연 에디터는 고친 내용이 남도록 닫지 않는다
   const file = useRef<HTMLInputElement>(null)
@@ -308,20 +308,12 @@ export function VirtualApp() {
             <TabsTrigger value="editor" className="px-2.5">
               에디터
             </TabsTrigger>
+            <TabsTrigger value="monitor" className="px-2.5">
+              MIDI 모니터
+            </TabsTrigger>
           </TabsList>
-          {view === "device" && live && <Badge>기기 연동 중</Badge>}
-          {view === "device" && live && (
-            <Button variant="outline" className="ml-auto" onClick={stopLive}>
-              <UnplugIcon data-icon="inline-start" />
-              연동 끄기
-            </Button>
-          )}
-          {view === "device" && !live && (
+          {view === "device" && (
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <Button variant="ghost" disabled={!ready || !HAS_HID} title={HAS_HID ? undefined : "맥의 Chrome이나 Edge에서 사용할 수 있습니다"} onClick={() => startLive((message) => notify(message, "error"))}>
-                <CableIcon data-icon="inline-start" />
-                기기와 연동
-              </Button>
               <ImportButton disabled={!ready} editorOpened={opened} />
               <Button variant="ghost" disabled={!ready} onClick={() => file.current?.click()}>
                 <FolderOpenIcon data-icon="inline-start" />
@@ -353,7 +345,7 @@ export function VirtualApp() {
           )}
         </header>
         <TabsContent value="device" keepMounted className="min-h-0">
-          <div className={cn("grid h-full overflow-y-auto", !live && "grid-rows-[auto_minmax(12rem,1fr)] lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-1 lg:overflow-hidden")}>
+          <div className="grid h-full grid-rows-[auto_minmax(12rem,1fr)] overflow-y-auto lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-1 lg:overflow-hidden">
             <div className="flex flex-col items-center gap-4 p-4 lg:overflow-y-auto lg:p-6">
               {error && (
                 <Alert variant="destructive">
@@ -370,8 +362,7 @@ export function VirtualApp() {
                 </div>
               </div>
             </div>
-            {/* 시뮬레이터의 MIDI이다. 실제 MTX-5가 주고받는 MIDI는 볼 수 없다. */}
-            <div className={cn("flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l", live && "hidden")}>
+            <div className="flex min-h-0 flex-col border-t lg:border-t-0 lg:border-l">
               <MidiIn />
               <MidiOut />
             </div>
@@ -379,6 +370,9 @@ export function VirtualApp() {
         </TabsContent>
         <TabsContent value="editor" keepMounted className="min-h-0">
           {opened && <Editor />}
+        </TabsContent>
+        <TabsContent value="monitor" keepMounted className="min-h-0">
+          <Monitor shown={view === "monitor"} />
         </TabsContent>
       </Tabs>
       <input

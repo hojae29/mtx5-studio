@@ -59,6 +59,10 @@ MIDI IN 규칙은 개조 펌웨어에서만 동작합니다. 한 줄에 규칙 �
 
 ![받을 신호와 켤 스위치를 정하는 MIDI IN 규칙 화면](docs/images/midi-in-rules.png)
 
+### 받은 MIDI 확인
+
+시뮬레이터 페이지의 **MIDI 모니터** 탭에서 **기기 연결**을 누르면 MTX-5가 MIDI IN으로 받은 메시지가 표시됩니다. 개조 펌웨어를 설치하고 MIDI IN 규칙을 하나 이상 업로드해야 합니다.
+
 ### 개조 펌웨어 설치
 
 > [!WARNING]
@@ -66,7 +70,7 @@ MIDI IN 규칙은 개조 펌웨어에서만 동작합니다. 한 줄에 규칙 �
 
 1. [개조 펌웨어를 빌드합니다.](#펌웨어-빌드)
 2. MTX-5의 P1, P2, P3을 함께 누른 채 USB를 연결합니다.
-3. 기존 MTX-5 에디터에 `Update Mode`가 표시되면, 펌웨어 업데이트에서 `mtx5_firmware/MTX5_v302_live.mlf`를 선택합니다.
+3. 기존 MTX-5 에디터에 `Update Mode`가 표시되면, 펌웨어 업데이트에서 `mtx5_firmware/MTX5_v302_midi_in.mlf`를 선택합니다.
 
 ## 동작 원리
 

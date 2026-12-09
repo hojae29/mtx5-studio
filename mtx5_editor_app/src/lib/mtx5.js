@@ -435,13 +435,13 @@ function globalText(store, g, b) {
 
 // ── USB 전송 ── port.send(Uint8Array 64)로 보내고, 받은 패킷은 link.receive()로 넣는다.
 class Link {
-  constructor(port, timeout = 2000) { this.port = port; this.timeout = timeout; this.waiting = null; this.midWrite = false; this.rules = this.live = false; }
-  receive(packet) { if (!this.waiting) return; const w = this.waiting; this.waiting = null; clearTimeout(w.timer); w.resolve(packet); }
-  fail(message) { if (!this.waiting) return; const w = this.waiting; this.waiting = null; clearTimeout(w.timer); w.reject(new Error(message)); }
+  constructor(port, timeout = 2000) { this.port = port; this.timeout = timeout; this.waiting = null; this.midWrite = this.rules = this.log = this.stray = false; }
+  receive(packet) { if (!this.waiting) { this.stray = true; return; } const w = this.waiting; this.waiting = null; clearTimeout(w.timer); w.resolve(packet); }
+  fail(message, silent = false) { if (!this.waiting) return; const w = this.waiting; this.waiting = null; clearTimeout(w.timer); w.reject(Object.assign(new Error(message), {silent})); }
 
   ask(bytes) {
     const packet = new Uint8Array(64); packet.set(bytes);
-    const reply = new Promise((resolve, reject) => { this.waiting = {resolve, reject, timer: setTimeout(() => this.fail('MTX-5가 응답하지 않습니다. MTX-5가 설정 메뉴에 있거나 기존 에디터가 켜져 있는지 확인하세요.'), this.timeout)}; });
+    const reply = new Promise((resolve, reject) => { this.waiting = {resolve, reject, timer: setTimeout(() => this.fail('MTX-5가 응답하지 않습니다. MTX-5가 설정 메뉴에 있거나 기존 에디터가 켜져 있는지 확인하세요.', true), this.timeout)}; });
     reply.catch(() => {});
     Promise.resolve().then(() => this.port.send(packet)).catch(() => this.fail('MTX-5로 명령을 보내지 못했습니다. USB 연결을 확인하세요.'));
     return reply;
@@ -456,14 +456,14 @@ class Link {
     if (r[0] !== 0xF0 || r[1] !== 0x0C || r[2] !== 0x01) throw new Error('MTX-5가 평소 화면이 아닙니다. 전원을 껐다 켠 뒤 다시 시도하세요.');
     const firmware = r[7] + '.' + String(r[8]).padStart(2, '0');
     if (!FIRMWARES.includes(firmware)) throw new Error('펌웨어가 ' + firmware + '입니다. 이 에디터는 ' + FIRMWARES.join('와 ') + '에서만 확인했기 때문에 작업을 중단했습니다.');
-    this.rules = r[12] === 0xF7 && r[13] >= 1;      // F7 다음 바이트: 원본 0, MIDI IN 규칙 기능 1, 규칙과 연동 기능 2
-    this.live = r[12] === 0xF7 && r[13] >= 2;
+    this.rules = r[12] === 0xF7 && r[13] >= 1;      // F7 다음 바이트: 원본 0, MIDI IN 규칙 기능 1, 받은 MIDI 읽기까지 있으면 2
+    this.log = this.rules && r[13] >= 2;
     return toHex(r.slice(3, 7));
   }
-  // 연동: 램 50바이트를 읽으면서, 밟고 있는 스위치(비트 0~4)를 알린다. 세션을 열지 않아 풋스위치와 화면이 멈추지 않는다.
-  async peek(address, held = 0) {
-    const r = await this.ask([0xF1, 0x00, 0xF7, held, address & 255, address >> 8]);
-    if (r[0] !== 0xF0 || r[1] !== 0x0C || r[12] !== 0xF7 || r[13] < 2) throw new Error('예상과 다른 응답을 받아 중단했습니다.');
+  // 램 50바이트를 읽는다. 세션을 열지 않아 풋스위치와 화면이 멈추지 않는다.
+  async peek(address) {
+    const r = await this.ask([0xF1, 0x00, 0xF7, 0, address & 255, address >> 8]);
+    if (r[0] !== 0xF0 || r[1] !== 0x0C || r[2] !== 1 || r[12] !== 0xF7 || r[13] < 2) throw new Error(OTHER_PROGRAM);
     return r.slice(14);
   }
   check(t, i) {
@@ -495,7 +495,6 @@ class Link {
   }
   async session(work) {
     let started = false;
-    if (this.live && (await this.peek(0x4AEA))[1]) throw new Error('MTX-5가 설정 메뉴에 있습니다. 메뉴에서 나온 뒤 다시 시도하세요.');
     try { started = true; await this.expect([0xF1, 0x0A, 0xF7], 0xF0); return await work(); }
     finally {
       if (started && !this.midWrite) {
@@ -508,6 +507,63 @@ class Link {
   async reload(wait = 1500) { const p = new Uint8Array(64); p.set([0xF1, 0x7F, 0xF7]); await this.port.send(p); await pause(wait); return this.identify(); }
 }
 const pause = ms => new Promise(r => setTimeout(r, ms));
+
+// ── 받은 MIDI ── 펌웨어(../mtx5_emulation/midi_in.s)는 받은 메시지를 램의 128칸에 차례로 넣는다. 읽기만 한다.
+const OTHER_PROGRAM = '다른 프로그램도 MTX-5를 사용하고 있어 중단했습니다. 기존 에디터를 종료한 뒤 다시 연결하세요.';
+const BUSY = 0x4DD6, LOG_STATE = 0x5400, LOG = 0x5800, SLOTS = 128, SLOT = 32;
+/** 한 칸의 메시지. 30바이트가 넘는 SysEx는 앞부분만 있고 F7로 끝나지 않는다. 메시지의 끝이 d 안에 없으면 null이다. */
+function slotMessage(d) {
+  if (d[0] & 0x80) { const n = (d[0] & 0xF0) === 0xC0 ? 2 : 3; return d.length < n ? null : Array.from(d.slice(0, n)); }
+  const end = d.findIndex(v => v & 0x80);
+  return end < 0 ? null : [0xF0, ...d.slice(0, d[end] === 0xF7 ? end + 1 : end)];
+}
+/** running()이 참인 동안 새로 받은 메시지를 add로 넘긴다. missed는 그 앞에 읽지 못한 메시지가 있을 수 있다는 뜻이다.
+ * @param {Link} link @param {{running: () => boolean, ready: () => void, add: (messages: number[][], missed: boolean) => void, listen?: number}} on */
+async function watchMidi(link, {running, ready, add, listen = 1500}) {
+  await link.identify();
+  if (!link.log) throw new Error('이 MTX-5에 설치된 펌웨어로는 받은 MIDI를 확인할 수 없습니다. MTX5_v302_midi_in.mlf 펌웨어를 설치하세요.');
+  link.timeout = Math.min(500, link.timeout);
+  // 응답에는 어느 명령의 것인지 표시가 없다. 묻지 않은 응답이 오면 다른 프로그램의 것이므로 멈춘다.
+  const peek = async address => {
+    for (let n = 0; ; n++) {
+      if (link.stray) throw new Error(OTHER_PROGRAM);
+      try { return await link.peek(address); }
+      catch (e) { if (!e.silent || n === 4 || !running()) throw e; await pause(100); link.stray = false; }
+    }
+  };
+  const once = async () => { const r = await peek(LOG_STATE); return {head: r[2] | r[3] << 8, on: r[10] | r[11] << 8}; };
+  const state = async () => {                         // 두 번 읽어 이어지는 값일 때만 믿는다
+    for (let n = 0, a = await once(); n < 20; n++) {
+      const b = await once();
+      if (a.head < SLOTS && b.head < SLOTS && a.on === b.on && (b.head - a.head & SLOTS - 1) < 16) return b;
+      a = b;
+    }
+    throw new Error(OTHER_PROGRAM);
+  };
+  await pause(listen);                                // 다른 프로그램이 쓰고 있는지 먼저 듣는다
+  const first = await state();
+  if (!first.on) throw new Error('MTX-5에 MIDI IN 규칙이 없어 받은 MIDI를 확인할 수 없습니다. 에디터의 MIDI IN 탭에서 규칙을 추가하고 업로드하세요.');
+  if (running()) ready();
+  for (let next = first.head; running(); await pause(5)) {
+    if ((await peek(BUSY))[0]) throw new Error(OTHER_PROGRAM); // 다른 프로그램이 설정을 쓰는 중에 명령을 보내면 설정값으로 저장된다
+    const {head} = await state(), found = [];
+    let left = head - next & SLOTS - 1;
+    const missed = left > 100;
+    while (left > 0) {                                // 50바이트에는 한 칸 전부와 다음 칸의 앞 18바이트가 들어 있다
+      const r = await peek(LOG + next * SLOT), second = left > 1 && next < SLOTS - 1 ? slotMessage(r.slice(SLOT)) : null;
+      for (const m of second ? [slotMessage(r.slice(0, SLOT)), second] : [slotMessage(r.slice(0, SLOT))]) { if (m) found.push(m); next = next + 1 & SLOTS - 1; left--; }
+    }
+    if (found.length) add(found, missed);
+  }
+}
+/** 메시지 하나의 설명 */
+function midiText(m) {
+  const channel = '채널 ' + ((m[0] & 15) + 1), name = {0x80: 'Note Off', 0x90: 'Note On', 0xB0: 'CC'}[m[0] & 0xF0];
+  if (m[0] === 0xF0) return gtInfo(Uint8Array.from(m.slice(1, -1)))?.name ?? 'SysEx';
+  if (name) return name + ' ' + m[1] + ', 값 ' + m[2] + ' (' + channel + ')';
+  if ((m[0] & 0xF0) === 0xC0) return 'PC ' + (m[1] + 1) + ' (' + channel + ')';
+  return {0xFA: 'Start', 0xFB: 'Continue', 0xFC: 'Stop'}[m[0]] ?? '그 밖의 신호';
+}
 
 // keys를 읽어 Map으로 돌려준다. step(끝난 수, 전체)이 예외를 던지면 멈춘다.
 async function readKeys(link, keys, step = (done, total) => {}) {
@@ -525,5 +581,5 @@ async function writeKeys(link, store, keys, step = (done, total) => {}) {
 }
 const keysOf = (types, from = 0, to = Infinity) => types.flatMap(t => Array.from({length: TYPES[t].n}, (_, i) => i).filter(i => i >= from && i <= to).map(i => keyOf(t, i)));
 
-export {swapSwitches, SIGNAL, ACTION, ANY_CHANNEL, ALL_PAGES, ALL_SWITCHES, MAX_RULES, rulesIn, putRules, wire, TYPES, T, BASIC, GLOBAL, GT, GT_REQUESTS, NONE, SWITCH_TYPES, HOLD_TYPES, LED, MSG, SYSRT, PC_SPECIAL, PORTS, Store, Link, readKeys, writeKeys, keysOf, keyOf, parseKey, toHex, fromHex, same, getText, setText,
+export {swapSwitches, SIGNAL, ACTION, ANY_CHANNEL, ALL_PAGES, ALL_SWITCHES, MAX_RULES, rulesIn, putRules, wire, TYPES, T, BASIC, GLOBAL, GT, GT_REQUESTS, NONE, SWITCH_TYPES, HOLD_TYPES, LED, MSG, SYSRT, PC_SPECIAL, PORTS, Store, Link, watchMidi, midiText, readKeys, writeKeys, keysOf, keyOf, parseKey, toHex, fromHex, same, getText, setText,
   parseSysex, gtBody, gtInfo, checksumOf, sysexSlot, sysexBody, swapPages, swapSysex, readFile, blockTitle, presetTitle, spaced, globalText, globalValue, optionText};

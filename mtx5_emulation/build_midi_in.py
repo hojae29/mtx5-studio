@@ -1,11 +1,11 @@
-"""v3.02에 MIDI IN 규칙과 시뮬레이터 연동 기능(midi_in.s)을 더한 펌웨어 파일을 만든다. 원본은 읽기만 한다.
+"""v3.02에 MIDI IN 규칙 기능(midi_in.s)을 더한 펌웨어 파일을 만든다. 원본은 읽기만 한다.
 새 코드는 원본의 마지막 플래시 페이지에 남은 자리(PC 0x1C330~0x1C7FE)에만 넣는다.
 사용: python3 build_midi_in.py [시험용 listing.txt와 rom.bin을 저장할 폴더]"""
 import os, re, sys
 from build_custom import SOURCE, patch
 from build_virtual import here, listing, rom
 
-TARGET = os.path.join(here, '..', 'mtx5_firmware', 'MTX5_v302_live.mlf')
+TARGET = os.path.join(here, '..', 'mtx5_firmware', 'MTX5_v302_midi_in.mlf')
 START, END = 0x1c330, 0x1c800
 # PC 주소 → (원본 명령들, 새 명령들). 새 명령들의 길이는 원본과 같다.
 EDITS = {
@@ -13,20 +13,8 @@ EDITS = {
     0x7a44: (['bclr.w 0x0088,#0xb', 'mov.w #0x1a,W0'], ['goto rxnext']),
     0xa1bc: (['mov.w 0x50b2,W0', 'clr.b 0x0001'], ['goto init']),
     0xdf88: (['mov.w 0x4dd6,W0', 'clr.b 0x0001'], ['goto hook']),
-    0x70b8: (['mov.w 0x4aea,W0', 'lsr.w W0,#0x8,W0', 'cp0.b W0'], ['call gate', 'nop']),
-    # 기기 확인 응답의 F7 다음 바이트: 원본 0, 규칙 기능 1, 규칙과 연동 기능 2
+    # 기기 확인 응답의 F7 다음 바이트: 원본 0, 규칙 기능 1, 받은 MIDI 읽기까지 있으면 2
     0x7174: (['mov.w 0x4c62,W0', 'mov.b 0xf7,W0', 'mov.w W0,0x4c62'], ['call report', 'nop']),
-    0x87dc: (['mov.w #0x0,W4', 'mov.w W4,0x511e'], ['call foot']),
-    # 262ms마다 도는 타이머. 원본이 하던 일을 짧게 쓰고, 남은 자리에서 FOOT의 남은 시간을 줄인다.
-    0x7d3c: (['mov.w 0x4bf6,W0', 'inc.b W0,W0', 'push 0x4bf6', 'mov.b W0,[W15+-0x2]', 'pop 0x4bf6',
-              'mov.w 0x5096,W0', 'clr.b 0x0001', 'cp.b W0,#0x1', 'bra nz,0x007d5e', 'mov.w 0x4bf6,W0', 'clr.b 0x0001', 'cp.b W0,#0xa', 'bra nc,0x007d5e', 'mov.w 0x5096,W0', 'mov.b 0x0,W0', 'mov.w W0,0x5096', 'bset.w 0x0098,#0x3',
-              'mov.w 0x50a0,W0', 'clr.b 0x0001', 'cp.b W0,#0x1', 'bra nz,0x007d74', 'mov.w 0x4bf6,W0', 'clr.b 0x0001', 'cp.b W0,#0x6', 'bra nc,0x007d74', 'mov.w 0x50a0,W0', 'mov.b 0x0,W0', 'mov.w W0,0x50a0'],
-             ['mov.w 0x4bf6,W0', 'inc.b W0,W0', 'mov.w W0,0x4bf6',
-              'mov.w FOOT,W0', 'cp0.b W0', 'bra nz,0x007d4a', 'mov.w #0x1,W0', 'dec.w W0,W0', 'mov.w W0,FOOT',
-              'mov.w 0x5096,W0', 'cp.b W0,#0x1', 'bra nz,0x007d62', 'mov.w 0x4bf6,W0', 'cp.b W0,#0xa', 'bra nc,0x007d62', 'mov.w 0x5096,W0', 'mov.b 0x0,W0', 'mov.w W0,0x5096', 'bset.w 0x0098,#0x3',
-              'mov.w 0x50a0,W0', 'cp.b W0,#0x1', 'bra nz,0x007d74', 'mov.w 0x4bf6,W0', 'cp.b W0,#0x6', 'bra nc,0x007d74', 'mov.w 0x50a0,W0', 'mov.b 0x0,W0', 'mov.w W0,0x50a0']),
-    # 이 두 레지스터는 곧이어 0x80BE, 0x80C0에서 다시 지운다. 그 자리에서 FOOT을 지운다.
-    0x19c6a: (['clr.w 0x06b8', 'clr.w 0x06e0'], ['mov.w #0x0,W4', 'mov.w W4,FOOT']),
 }
 CC = 'ov c z n le lt leu - nov nc nz nn gt ge gtu'.split()
 THREE = {'add': 0x40, 'sub': 0x50, 'and': 0x60, 'xor': 0x68, 'ior': 0x70}
